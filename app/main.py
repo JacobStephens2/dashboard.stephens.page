@@ -5,8 +5,9 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
-from fastapi import FastAPI, Form, Request, Depends, HTTPException, Body
+from fastapi import FastAPI, Form, Query, Request, Depends, HTTPException, Body
 from fastapi.exception_handlers import http_exception_handler as default_http_exception_handler
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -559,9 +560,21 @@ async def api_newsletter_export(request: Request, _: None = Depends(require_auth
                     headers={'Content-Disposition': 'attachment; filename="newsletter-subscribers.csv"'})
 
 
+Audience = Literal['stephens', 'games']
+
+
 @app.get('/newsletter/compose', response_class=HTMLResponse)
-async def newsletter_compose(request: Request, _: None = Depends(require_auth)):
-    return templates.TemplateResponse(request, 'compose.html', {})
+async def newsletter_compose(request: Request, audience: Audience = Query('stephens', alias='list'),
+                             _: None = Depends(require_auth)):
+    data = {}
+    if audience == 'games':
+        try:
+            data = await nl.fetch(audience)
+        except Exception:
+            raise HTTPException(503, 'The Games list is unavailable. Please try again later.')
+    return templates.TemplateResponse(request, 'compose.html', {
+        'audience': audience, 'stats': data.get('stats'), 'sends': data.get('sends', []),
+    })
 
 
 @app.post('/newsletter/compose/seed')
@@ -573,18 +586,30 @@ async def newsletter_compose_seed(request: Request, slug: str = Form(...), _: No
 
 
 @app.post('/newsletter/compose/preview', response_class=HTMLResponse)
-async def newsletter_compose_preview(request: Request, body_html: str = Form(''), _: None = Depends(require_auth)):
+async def newsletter_compose_preview(request: Request, audience: Audience = Form(...),
+                                     body_html: str = Form(''), _: None = Depends(require_auth)):
     try:
-        return HTMLResponse(await nl.preview(body_html))
+        return HTMLResponse(await nl.preview(body_html, audience))
     except Exception as e:
         return HTMLResponse(f'<p style="font-family:sans-serif;color:#a3372a">Preview failed: {e}</p>', status_code=502)
 
 
 @app.post('/newsletter/compose/send')
-async def newsletter_compose_send(request: Request, subject: str = Form(''), body_html: str = Form(''),
+async def newsletter_compose_send(request: Request, audience: Audience = Form(...),
+                                  delivery: Literal['test', 'confirmed'] = Form(...),
+                                  subject: str = Form(''), body_html: str = Form(''),
                                   test_email: str = Form(''), _: None = Depends(require_auth)):
+    test_email = test_email.strip()
+    # The service interprets an empty test address as a broadcast.
+    if (delivery == 'test') != bool(test_email):
+        return JSONResponse({'ok': False, 'message': 'Check the test address and delivery method.'}, status_code=400)
     try:
-        return JSONResponse(await nl.send_html(subject, body_html, test_email.strip()))
+        if audience == 'games':
+            # Earlier service versions default an unrecognized list to the blog.
+            data = await nl.fetch(audience)
+            if delivery == 'confirmed' and not data['stats']['confirmed']:
+                return JSONResponse({'ok': False, 'message': 'No confirmed Games subscribers yet.'})
+        return JSONResponse(await nl.send_html(audience, subject, body_html, test_email))
     except Exception as e:
         return JSONResponse({'ok': False, 'message': str(e)}, status_code=502)
 

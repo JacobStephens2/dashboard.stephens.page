@@ -11,6 +11,12 @@ Linked tools (authenticated dashboard header):
 - **Muxboard** - tmux sessions at `/muxboard/`
 - **VS Code** - code-server at <https://code.stephens.page/> (see below)
 
+## Game announcements
+
+In Newsletter, choose [Open Games list](https://dashboard.stephens.page/newsletter/compose?list=games) for subscription counts, a preview, a test send and recent game announcements. Only use this list for new games or major upgrades. The newsletter service owns confirmation and unsubscribe. A game deployment never initiates a send.
+
+Run `python -m unittest discover -s tests` to exercise the composer with a simulated newsletter service.
+
 ## Stack
 
 - **Python 3.12** + **FastAPI** + **Jinja2** templates, served by **uvicorn**
