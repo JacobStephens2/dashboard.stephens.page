@@ -13,12 +13,16 @@ _HEADERS = {"Authorization": f"Bearer {NEWSLETTER_ADMIN_TOKEN}"}
 _TIMEOUT = httpx.Timeout(10.0)
 
 
-async def fetch() -> dict:
+async def fetch(audience: str = "stephens") -> dict:
     """Stats + recent subscribers + send history."""
     async with httpx.AsyncClient(timeout=_TIMEOUT) as c:
-        r = await c.get(f"{NEWSLETTER_ADMIN_URL}/admin/subscribers", headers=_HEADERS)
+        r = await c.get(f"{NEWSLETTER_ADMIN_URL}/admin/subscribers",
+                        params={"list": audience}, headers=_HEADERS)
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+        if data.get("list") != audience:
+            raise ValueError("The requested mailing list is unavailable.")
+        return data
 
 
 async def unsubscribe(email: str) -> dict:
@@ -53,11 +57,11 @@ async def compose_seed(slug: str) -> dict:
         return r.json()
 
 
-async def preview(body_html: str) -> str:
+async def preview(body_html: str, audience: str) -> str:
     """Return the composed body wrapped in the full email shell (HTML)."""
     async with httpx.AsyncClient(timeout=_TIMEOUT) as c:
         r = await c.post(f"{NEWSLETTER_ADMIN_URL}/admin/preview",
-                         json={"body_html": body_html}, headers=_HEADERS)
+                         json={"list": audience, "body_html": body_html}, headers=_HEADERS)
         r.raise_for_status()
         return r.text
 
@@ -84,10 +88,10 @@ async def sent_html(send_id: int) -> str:
         return r.text
 
 
-async def send_html(subject: str, body_html: str, test_email: str = "") -> dict:
+async def send_html(audience: str, subject: str, body_html: str, test_email: str) -> dict:
     """Send a composed email to a test address (if given) or all confirmed subscribers."""
     async with httpx.AsyncClient(timeout=_TIMEOUT) as c:
         r = await c.post(f"{NEWSLETTER_ADMIN_URL}/admin/send_html",
-                         json={"subject": subject, "body_html": body_html, "test_email": test_email},
+                         json={"list": audience, "subject": subject, "body_html": body_html, "test_email": test_email},
                          headers=_HEADERS)
         return r.json()
